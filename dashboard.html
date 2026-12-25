@@ -1,0 +1,144 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>داشبورد</title>
+<link rel="stylesheet" href="style.css">
+<style>
+.tabs,.kpis{display:grid;gap:10px}
+.tabs{grid-template-columns:repeat(3,1fr)}
+.tabs button{background:var(--paper);color:var(--ink);margin:0}
+.tabs button[aria-pressed=true]{background:var(--go);color:#fff}
+.hero{background:linear-gradient(135deg,#0b7a53,#064a36);color:#fff;border-radius:22px;padding:20px;margin:12px 0}
+.hero b{display:block;font-size:2.6rem;font-variant-numeric:tabular-nums}
+.kpis{grid-template-columns:1fr 1fr}
+.card{background:var(--paper);border-radius:18px;padding:14px}
+.card b{display:block;font-size:1.5rem}
+h2{font-size:1.1rem;margin:22px 0 8px}
+.chart{display:flex;gap:6px;height:170px;align-items:flex-end}
+.col{flex:1;height:100%;display:flex;flex-direction:column;justify-content:flex-end;text-align:center;font-size:.7rem}
+.col i{display:block;background:var(--go);border-radius:6px 6px 0 0;animation:grow .6s both;transform-origin:bottom}
+@keyframes grow{from{transform:scaleY(0)}}
+.top{margin:10px 0}
+.top div{display:flex;justify-content:space-between;gap:8px}
+.top i{display:block;height:8px;background:var(--go);border-radius:8px}
+details{background:var(--paper);border-radius:14px;padding:12px;margin:8px 0}
+</style>
+</head>
+<body>
+<form id="login" hidden>
+  <h1>دخل للحانوت</h1>
+  <input id="email" type="email" placeholder="الإيميل" required>
+  <input id="password" type="password" placeholder="كلمة السر" required>
+  <button>دخول</button>
+  <p id="loginError"></p>
+</form>
+<main id="app" hidden>
+  <a class="back" href="index.html">الرئيسية</a>
+  <h1>داشبورد الحانوت</h1>
+  <div class="tabs">
+    <button data-p="day" aria-pressed="true">اليوم</button>
+    <button data-p="week" aria-pressed="false">7 أيام</button>
+    <button data-p="month" aria-pressed="false">هاد الشهر</button>
+  </div>
+  <p id="status">كنحمّل...</p>
+  <section class="hero">المداخيل<b id="revenue">0.00 DH</b><span id="compare"></span></section>
+  <div class="kpis">
+    <div class="card">عدد البيعات<b id="count">0</b></div>
+    <div class="card">معدل البيعة<b id="avg">0</b></div>
+    <div class="card">القطع لي تباعو<b id="units">0</b></div>
+    <div class="card">المنتوجات المسجلة<b id="products">0</b></div>
+  </div>
+  <h2>المداخيل فآخر 7 أيام (DH)</h2>
+  <div class="card chart" id="chart"></div>
+  <h2>أكثر المنتوجات مبيعاً</h2>
+  <div class="card" id="top"></div>
+  <h2>آخر البيعات</h2>
+  <div id="recent"></div>
+</main>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
+<script src="config.js"></script>
+<script src="app.js"></script>
+<script>
+let sales = [], period = "day";
+const dh = n => n.toFixed(2) + " DH";
+const dayStart = back => { const d = new Date(); d.setHours(0, 0, 0, 0); d.setDate(d.getDate() - back); return d; };
+const sum = list => list.reduce((a, s) => a + Number(s.total), 0);
+const between = (a, b) => sales.filter(s => { const d = new Date(s.created_at); return d >= a && (!b || d < b); });
+const el = (tag, text, cls) => { const e = document.createElement(tag); if (text) e.textContent = text; if (cls) e.className = cls; return e; };
+
+function show() {
+  const from = period === "day" ? dayStart(0) : period === "week" ? dayStart(6) : dayStart(new Date().getDate() - 1);
+  const list = between(from), revenue = sum(list), items = {};
+  list.forEach(s => s.items.forEach(i => {
+    const p = items[i.barcode] ||= { name: i.name, qty: 0, money: 0 };
+    p.qty += i.qty; p.money += i.qty * i.price;
+  }));
+  $("revenue").textContent = dh(revenue);
+  $("count").textContent = list.length;
+  $("avg").textContent = dh(list.length ? revenue / list.length : 0);
+  $("units").textContent = Object.values(items).reduce((a, p) => a + p.qty, 0);
+  $("compare").textContent = period === "day" ? "البارح كامل: " + dh(sum(between(dayStart(1), dayStart(0)))) : "";
+
+  const days = [6, 5, 4, 3, 2, 1, 0].map(n => ({ date: dayStart(n), money: sum(between(dayStart(n), n ? dayStart(n - 1) : null)) }));
+  const max = Math.max(1, ...days.map(d => d.money));
+  $("chart").replaceChildren(...days.map(d => {
+    const col = el("div", "", "col"), bar = el("i");
+    bar.style.height = (d.money / max * 110) + "px";
+    col.append(el("span", String(Math.round(d.money))), bar, el("span", d.date.getDate() + "/" + (d.date.getMonth() + 1)));
+    return col;
+  }));
+
+  const top = Object.values(items).sort((a, b) => b.qty - a.qty).slice(0, 5);
+  $("top").replaceChildren(...top.map(p => {
+    const row = el("div", "", "top"), line = el("div"), bar = el("i");
+    line.append(el("span", p.name), el("span", `${p.qty} قطعة، ${dh(p.money)}`));
+    bar.style.width = (p.qty / top[0].qty * 100) + "%";
+    row.append(line, bar);
+    return row;
+  }));
+  if (!top.length) $("top").textContent = "مازال ما تباع والو فهاد المدة.";
+
+  $("recent").replaceChildren(...list.slice(0, 10).map(s => {
+    const box = el("details");
+    box.append(el("summary", new Date(s.created_at).toLocaleString("fr-MA", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }) + " | " + dh(Number(s.total))));
+    s.items.forEach(i => box.append(el("p", `${i.name} × ${i.qty} = ${dh(i.qty * i.price)}`)));
+    const del = el("button", "لغي هاد البيعة", "ghost");
+    del.onclick = async () => {
+      if (del.textContent !== "أكد الإلغاء") return del.textContent = "أكد الإلغاء";
+      const { error } = await db.from("sales").delete().eq("id", s.id);
+      if (error) $("status").textContent = "ما تلغاتش: " + error.message; else load();
+    };
+    box.append(del);
+    return box;
+  }));
+}
+
+async function load() {
+  // من أول الشهر ولا آخر 7 أيام، أيهما أقدم
+  const since = new Date(Math.min(dayStart(6), dayStart(new Date().getDate() - 1))).toISOString();
+  const rows = [];
+  for (let from = 0; ; from += 1000) {
+    const { data, error } = await db.from("sales").select().gte("created_at", since)
+      .order("created_at", { ascending: false }).range(from, from + 999);
+    if (error) return $("status").textContent = "ما قدرناش نجيبو البيعات: " + error.message;
+    rows.push(...data);
+    if (data.length < 1000) break;
+  }
+  const { count } = await db.from("products").select("*", { count: "exact", head: true });
+  sales = rows; $("products").textContent = count ?? 0; $("status").textContent = ""; show();
+}
+
+start(() => {
+  load();
+  document.querySelectorAll(".tabs button").forEach(b => b.onclick = () => {
+    period = b.dataset.p;
+    document.querySelectorAll(".tabs button").forEach(x => x.setAttribute("aria-pressed", x === b));
+    show();
+  });
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) load(); });
+});
+</script>
+</body>
+</html>
