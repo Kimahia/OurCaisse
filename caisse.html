@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>الكاشير</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<form id="login" hidden>
+  <h1>دخل للحانوت</h1>
+  <input id="email" type="email" placeholder="الإيميل" required>
+  <input id="password" type="password" placeholder="كلمة السر" required>
+  <button>دخول</button>
+  <p id="loginError"></p>
+</form>
+<main id="app" hidden>
+  <h1>الكاشير</h1>
+  <p id="status">كنتصل...</p>
+  <form id="add" hidden>
+    <p>سلعة جديدة: <b id="code"></b></p>
+    <input id="name" placeholder="السمية" required>
+    <input id="price" type="number" step="0.01" min="0" inputmode="decimal" placeholder="الثمن بالدرهم" required>
+    <button>زيدها</button>
+  </form>
+  <ul id="list"></ul>
+  <p id="total">0.00 DH</p>
+  <button id="done">سالي البيعة</button>
+</main>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
+<script src="config.js"></script>
+<script src="app.js"></script>
+<script>
+const cart = new Map(), unknown = [];
+const total = () => [...cart.values()].reduce((s, i) => s + i.price * i.qty, 0);
+
+function render() {
+  $("list").replaceChildren(...[...cart.values()].map(i => {
+    const li = document.createElement("li"), t = document.createElement("span"), b = document.createElement("button");
+    t.textContent = `${i.name} × ${i.qty} = ${(i.price * i.qty).toFixed(2)}`;
+    b.textContent = "−";
+    b.onclick = () => { if (--i.qty < 1) cart.delete(i.barcode); render(); };
+    li.append(t, b);
+    return li;
+  }));
+  $("total").textContent = total().toFixed(2) + " DH";
+}
+function addItem(p) {
+  const i = cart.get(p.barcode) || { barcode: p.barcode, name: p.name, price: Number(p.price), qty: 0 };
+  i.qty++; cart.set(p.barcode, i); render();
+}
+function askNext() {
+  $("add").hidden = !unknown.length;
+  $("code").textContent = unknown[0] || "";
+}
+
+start(channel => {
+  channel.on("broadcast", { event: "scan" }, async ({ payload }) => {
+    const { code } = payload;
+    channel.send({ type: "broadcast", event: "recu", payload: { code } });
+    const { data, error } = await db.from("products").select().eq("barcode", code).maybeSingle();
+    if (error) $("status").textContent = "مشكل فالأنترنيت. عاود دوّز السلعة.";
+    else if (data) { $("status").textContent = ""; addItem(data); }
+    else if (!unknown.includes(code)) { unknown.push(code); askNext(); }
+  }).subscribe(s => $("status").textContent = s === "SUBSCRIBED" ? "متصل، دوّز السلعة" : "ماشي متصل، عاود حلّ الصفحة");
+
+  $("add").onsubmit = async e => {
+    e.preventDefault();
+    const p = { barcode: unknown[0], name: $("name").value.trim(), price: Number($("price").value) };
+    const { error } = await db.from("products").insert(p);
+    if (error) return $("status").textContent = "ما تسجلاتش: " + error.message;
+    unknown.shift(); e.target.reset(); addItem(p); askNext();
+  };
+
+  $("done").onclick = async () => {
+    if (!cart.size) return;
+    $("done").disabled = true;
+    const { error } = await db.from("sales").insert({ items: [...cart.values()], total: total().toFixed(2) });
+    $("done").disabled = false;
+    if (error) return $("status").textContent = "البيعة ما تسجلاتش: " + error.message;
+    cart.clear(); render();
+    $("status").textContent = "تسجلات البيعة";
+  };
+});
+</script>
+</body>
+</html>

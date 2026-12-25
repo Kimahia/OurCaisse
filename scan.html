@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>السكانير</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<form id="login" hidden>
+  <h1>دخل للحانوت</h1>
+  <input id="email" type="email" placeholder="الإيميل" required>
+  <input id="password" type="password" placeholder="كلمة السر" required>
+  <button>دخول</button>
+  <p id="loginError"></p>
+</form>
+<main id="app" hidden>
+  <h1>السكانير</h1>
+  <button id="go">شعّل الكاميرا</button>
+  <div id="reader"></div>
+  <p id="status"></p>
+</main>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/html5-qrcode/2.3.8/html5-qrcode.min.js"></script>
+<script src="config.js"></script>
+<script src="app.js"></script>
+<script>
+let last = "", seen = 0, timer;
+start(channel => {
+  channel.on("broadcast", { event: "recu" }, ({ payload }) => {
+    clearTimeout(timer);
+    $("status").textContent = "وصل للكاشير: " + payload.code;
+  }).subscribe();
+
+  $("go").onclick = async () => {
+    $("go").hidden = true;
+    try {
+      await new Html5Qrcode("reader").start(
+        { facingMode: "environment" },
+        { fps: 10, qrbox: { width: 260, height: 140 } },
+        code => {
+          // نفس السلعة ما تتزادش حتى تغيب على الكاميرا 1.5 ثانية
+          const repeat = code === last && Date.now() - seen < 1500;
+          last = code; seen = Date.now();
+          if (repeat) return;
+          $("status").textContent = "كنصيفط " + code;
+          channel.send({ type: "broadcast", event: "scan", payload: { code } });
+          clearTimeout(timer);
+          timer = setTimeout(() => $("status").textContent = "الكاشير ما جاوبش. حلّ صفحة الكاشير وعاود دوّز السلعة.", 4000);
+        }
+      );
+    } catch (e) {
+      $("go").hidden = false;
+      $("status").textContent = "الكاميرا ما خدماتش. عطيها الإذن فـ Safari.";
+    }
+  };
+});
+</script>
+</body>
+</html>
